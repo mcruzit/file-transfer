@@ -1,0 +1,17 @@
+services:
+  app:
+    container_name: file-local-transfer-app
+    networks:
+      - default
+      - caddy_net
+    environment:
+      - NODE_ENV=development
+    volumes:
+      - .:/app
+      - /app/node_modules
+    command: sh -c "npm run build && node watch.js & node --watch server.js"
+
+networks:
+  default:
+  caddy_net:
+    external: true

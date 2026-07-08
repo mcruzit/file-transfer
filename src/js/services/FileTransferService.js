@@ -1,0 +1,271 @@
+export class FileTransferService extends EventTarget {
+    constructor(webrtcManager) {
+        super();
+        this.webrtcManager = webrtcManager;
+        this.CHUNK_SIZE = 16384;
+        this.peerStates = new Map(); // targetDeviceId -> state
+        this.canceledTransfers = new Set(); // fileId -> true
+        this.sendQueue = Promise.resolve(); // Queue for outgoing transfers
+
+        this.webrtcManager.addEventListener('message-received', (e) => {
+            this.handleMessage(e.detail.targetDeviceId, e.detail.data);
+        });
+    }
+
+    async sendFiles(files) {
+        for (const file of files) {
+            const iterator = async function* () {
+                const CHUNK_SIZE = 1048576; // Read 1MB from disk at a time
+                for (let offset = 0; offset < file.size; offset += CHUNK_SIZE) {
+                    const slice = file.slice(offset, offset + CHUNK_SIZE);
+                    yield await new Promise(resolve => {
+                        const r = new FileReader();
+                        r.onload = e => resolve(new Uint8Array(e.target.result));
+                        r.readAsArrayBuffer(slice);
+                    });
+                }
+            }();
+            await this.sendStream({ name: file.name, size: file.size }, iterator);
+        }
+    }
+
+    async sendStream(info, iterator) {
+        const fileId = crypto.randomUUID();
+        this.dispatchEvent(new CustomEvent('transfer-init', { detail: { fileId, file: info, type: 'send' } }));
+
+        const executeTransfer = async () => {
+            const peersMap = this.webrtcManager.getActivePeers();
+            if (peersMap.size === 0) {
+                if (typeof iterator.return === 'function') await iterator.return();
+                return;
+            }
+
+            if (this.canceledTransfers.has(fileId)) {
+                this.canceledTransfers.delete(fileId);
+                if (typeof iterator.return === 'function') await iterator.return();
+                return;
+            }
+
+            // Dynamic Chunk Sizing based on SCTP maxMessageSize
+            let maxChunkSize = 16384; // Safe default
+            const firstPeer = peersMap.values().next().value;
+            if (firstPeer && firstPeer.pc && firstPeer.pc.sctp) {
+                const sctpMax = firstPeer.pc.sctp.maxMessageSize;
+                if (sctpMax && sctpMax !== 0) {
+                    maxChunkSize = Math.min(sctpMax, 262144);
+                } else {
+                    maxChunkSize = 262144; 
+                }
+            }
+
+            const startMsg = JSON.stringify({ type: 'start', info: { id: fileId, name: info.name, size: info.size } });
+            peersMap.forEach(peer => {
+                if (peer.dc && peer.dc.readyState === 'open') peer.dc.send(startMsg);
+            });
+
+            let offset = 0;
+            const BUFFER_THRESHOLD = Math.max(65536, maxChunkSize * 2);
+
+            try {
+                for await (const chunk of iterator) {
+                    if (this.canceledTransfers.has(fileId)) {
+                        const abortMsg = JSON.stringify({ type: 'abort', fileId });
+                        peersMap.forEach(peer => {
+                            if (peer.dc && peer.dc.readyState === 'open') peer.dc.send(abortMsg);
+                        });
+                        this.dispatchEvent(new CustomEvent('transfer-error', { detail: { fileId, message: 'Cancelado localmente' } }));
+                        this.canceledTransfers.delete(fileId);
+                        return;
+                    }
+
+                    let subOffset = 0;
+                    while (subOffset < chunk.length) {
+                        let hasActivePeers = false;
+                        peersMap.forEach(peer => {
+                            if (peer.dc && peer.dc.readyState === 'open') hasActivePeers = true;
+                        });
+
+                        if (!hasActivePeers) {
+                            this.dispatchEvent(new CustomEvent('transfer-error', { detail: { fileId, message: 'Conexión perdida con el destinatario' } }));
+                            return; 
+                        }
+
+                        const subChunk = chunk.subarray(subOffset, subOffset + maxChunkSize);
+                        subOffset += subChunk.length;
+
+                        let congestedPeers = [];
+                        peersMap.forEach(peer => {
+                            if (peer.dc && peer.dc.readyState === 'open' && peer.dc.bufferedAmount > BUFFER_THRESHOLD) {
+                                congestedPeers.push(peer);
+                            }
+                        });
+
+                        if (congestedPeers.length > 0) {
+                            await Promise.all(congestedPeers.map(peer => new Promise(resolve => {
+                                if (!peer.dc || peer.dc.readyState !== 'open') return resolve();
+
+                                const cleanup = () => {
+                                    peer.dc.removeEventListener('bufferedamountlow', cleanup);
+                                    peer.dc.removeEventListener('close', cleanup);
+                                    peer.dc.removeEventListener('error', cleanup);
+                                    resolve();
+                                };
+
+                                peer.dc.addEventListener('bufferedamountlow', cleanup);
+                                peer.dc.addEventListener('close', cleanup);
+                                peer.dc.addEventListener('error', cleanup);
+                            })));
+                        }
+
+                        peersMap.forEach(peer => {
+                            if (peer.dc && peer.dc.readyState === 'open') peer.dc.send(subChunk);
+                        });
+
+                        offset += subChunk.length;
+                        const progress = Math.round((offset / info.size) * 100);
+                        this.dispatchEvent(new CustomEvent('transfer-progress', { detail: { fileId, progress } }));
+                    }
+                }
+
+                const endMsg = JSON.stringify({ type: 'end', fileId });
+                peersMap.forEach(peer => {
+                    if (peer.dc && peer.dc.readyState === 'open') peer.dc.send(endMsg);
+                });
+                this.dispatchEvent(new CustomEvent('transfer-complete', { detail: { fileId, streamComplete: true } }));
+            } catch (err) {
+                console.error('Error during sendStream:', err);
+                this.dispatchEvent(new CustomEvent('transfer-error', { detail: { fileId, message: 'Error al procesar stream' } }));
+            }
+        };
+
+        this.sendQueue = this.sendQueue.then(executeTransfer).catch(console.error);
+        return this.sendQueue;
+    }
+
+    handleMessage(targetDeviceId, data) {
+        let state = this.peerStates.get(targetDeviceId);
+        if (!state) {
+            state = { fileId: null, info: null, chunks: [], size: 0, useStream: false, port: null };
+            this.peerStates.set(targetDeviceId, state);
+        }
+
+        if (typeof data === 'string') {
+            const msg = JSON.parse(data);
+            if (msg.type === 'start') {
+                state.fileId = msg.info.id || crypto.randomUUID();
+                // Sanitize filename to prevent Directory Traversal attacks (e.g. ../../../etc/passwd)
+                const safeName = msg.info.name.replace(/^.*[\\\/]/, '') || 'Archivo';
+                state.info = { ...msg.info, name: safeName };
+                state.size = 0;
+                
+                if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+                    state.useStream = true;
+                    state.streamUrl = `/stream-download/${state.fileId}`;
+                    const channel = new MessageChannel();
+                    state.port = channel.port1;
+                    
+                    navigator.serviceWorker.controller.postMessage({
+                        type: 'create-stream',
+                        url: state.streamUrl,
+                        headers: {
+                            'Content-Type': 'application/octet-stream',
+                            'Content-Disposition': `attachment; filename="${encodeURIComponent(state.info.name)}"`,
+                            'Content-Length': state.info.size.toString()
+                        }
+                    }, [channel.port2]);
+
+                    state.port.onmessage = (e) => {
+                        if (e.data === 'ready') {
+                            this.dispatchEvent(new CustomEvent('transfer-init', { 
+                                detail: { fileId: state.fileId, file: state.info, type: 'receive', streamUrl: state.streamUrl } 
+                            }));
+                        } else if (e.data === 'abort') {
+                            this.cancelTransfer(state.fileId);
+                        }
+                    };
+                } else {
+                    state.useStream = false;
+                    state.chunks = [];
+                    this.dispatchEvent(new CustomEvent('transfer-init', { detail: { fileId: state.fileId, file: state.info, type: 'receive' } }));
+                }
+            } else if (msg.type === 'abort') {
+                // Si nosotros somos el remitente y el destinatario canceló
+                if (msg.fileId) {
+                    this.canceledTransfers.add(msg.fileId);
+                    this.dispatchEvent(new CustomEvent('transfer-error', { detail: { fileId: msg.fileId, message: 'Cancelado por el destinatario' } }));
+                }
+
+                // Si nosotros somos el destinatario y el remitente canceló
+                if (state.fileId) {
+                    if (state.useStream && state.port) {
+                        state.port.postMessage('abort');
+                    }
+                    this.dispatchEvent(new CustomEvent('transfer-error', { detail: { fileId: state.fileId, message: 'Cancelado por el remitente' } }));
+                }
+                
+                this.peerStates.delete(targetDeviceId);
+            } else if (msg.type === 'end') {
+                if (state.useStream) {
+                    state.port.postMessage('end');
+                    this.dispatchEvent(new CustomEvent('transfer-complete', { 
+                        detail: { fileId: state.fileId, filename: state.info.name, streamComplete: true } 
+                    }));
+                } else {
+                    const blob = new Blob(state.chunks);
+                    const url = URL.createObjectURL(blob);
+                    
+                    this.dispatchEvent(new CustomEvent('transfer-complete', { 
+                        detail: { fileId: state.fileId, url, filename: state.info.name } 
+                    }));
+                    state.chunks = []; // Clear memory immediately after Blob creation
+                }
+            }
+        } else {
+            if (state.fileId) {
+                const byteLen = data.byteLength || data.size;
+                if (state.useStream) {
+                    if (data instanceof ArrayBuffer) {
+                        state.port.postMessage(data, [data]); // Transfer ownership to save RAM
+                    } else {
+                        state.port.postMessage(data);
+                    }
+                } else {
+                    state.chunks.push(data);
+                }
+                state.size += byteLen;
+                const progress = Math.round((state.size / state.info.size) * 100);
+                this.dispatchEvent(new CustomEvent('transfer-progress', { detail: { fileId: state.fileId, progress } }));
+            }
+        }
+    }
+
+    cancelTransfer(fileId) {
+        this.canceledTransfers.add(fileId);
+        
+        // Notify peers if it's an active receive
+        this.peerStates.forEach((state, deviceId) => {
+            if (state.fileId === fileId) {
+                if (state.useStream && state.port) {
+                    state.port.postMessage('abort');
+                }
+                const peer = this.webrtcManager.getActivePeers().get(deviceId);
+                if (peer && peer.dc && peer.dc.readyState === 'open') {
+                    peer.dc.send(JSON.stringify({ type: 'abort', fileId }));
+                }
+                this.dispatchEvent(new CustomEvent('transfer-error', { detail: { fileId, message: 'Cancelado localmente' } }));
+                this.peerStates.delete(deviceId);
+            }
+        });
+    }
+
+    peerDisconnected(targetDeviceId) {
+        const state = this.peerStates.get(targetDeviceId);
+        if (state && state.fileId) {
+            if (state.useStream && state.port) {
+                state.port.postMessage('abort');
+            }
+            this.dispatchEvent(new CustomEvent('transfer-error', { detail: { fileId: state.fileId, message: 'Conexión perdida' } }));
+            this.peerStates.delete(targetDeviceId);
+        }
+    }
+}

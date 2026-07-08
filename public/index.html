@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' ws: wss: blob: stun: turn:; object-src 'none'; base-uri 'self';">
+    <title>P2P Local Transfer</title>
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#d4af37">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="P2P Transfer">
+    <link rel="icon" href="/favicon.ico" type="image/x-icon">
+    <link rel="apple-touch-icon" href="/assets/icon-192.png">
+
+    <link rel="stylesheet" href="style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=Playfair+Display:ital,wght@0,400;0,600;1,400&display=swap"
+        rel="stylesheet">
+    <script src="/socket.io/socket.io.js"></script>
+</head>
+
+<body>
+    <div id="app">
+        <header>
+            <h1>P2P <span>Transfer</span></h1>
+            <div class="header-right">
+                <div id="my-room" class="room-badge hidden">
+                    <span>Sala: <strong id="room-id">...</strong></span>
+                    <button id="copy-room-btn" title="Copiar enlace de la sala">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                        </svg>
+                    </button>
+                </div>
+                <div id="my-device">
+                    <span id="device-name">Cargando...</span>
+                </div>
+            </div>
+        </header>
+
+        <main>
+            <section id="discovery">
+                <h2>Dispositivos en la red</h2>
+                <div id="devices-container">
+                    <p class="status-msg">Buscando otros dispositivos...</p>
+                </div>
+            </section>
+
+            <section id="transfer-zone" class="hidden">
+                <div id="drop-zone">
+                    <div class="drop-zone-content">
+                        <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v4"></path>
+                            <polyline points="17 8 12 3 7 8"></polyline>
+                            <line x1="12" y1="3" x2="12" y2="15"></line>
+                        </svg>
+                        <p>Arrastra archivos o carpetas aquí, o haz clic para seleccionar</p>
+                        <input type="file" id="file-input" multiple hidden>
+                    </div>
+                </div>
+
+                <div id="transfer-list">
+                    <!-- Los componentes web de transferencia se insertarán aquí -->
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <p>Conectado a la misma red local • No requiere internet</p>
+        </footer>
+    </div>
+
+    <!-- Modal de Bienvenida -->
+    <dialog id="welcome-modal" class="dark-glass-modal">
+        <div class="modal-content">
+            <h2>Bienvenido a P2P Transfer</h2>
+            <p>Esta es una herramienta elegante y segura para transferir archivos entre dispositivos en tu misma red
+                local.</p>
+            <ul>
+                <li><strong>Privado:</strong> Los archivos no viajan por internet.</li>
+                <li><strong>Rápido:</strong> Conexión directa (P2P) entre dispositivos.</li>
+                <li><strong>Fácil:</strong> Solo abre esta página en ambos dispositivos y vincúlalos.</li>
+            </ul>
+            <button id="close-modal-btn" class="btn-elegant">Comenzar</button>
+        </div>
+    </dialog>
+
+    <!-- Modal de Confirmación de Vinculación -->
+    <dialog id="confirm-modal" class="dark-glass-modal">
+        <div class="modal-content">
+            <h2>Solicitud de Vinculación</h2>
+            <p id="confirm-modal-msg">El dispositivo quiere vincularse contigo para transferir archivos.</p>
+            <div style="display: flex; gap: 12px; margin-top: 24px;">
+                <button id="confirm-accept-btn" class="btn-elegant" style="flex: 1;">Aceptar</button>
+                <button id="confirm-reject-btn" class="btn-secondary" style="flex: 1;">Rechazar</button>
+            </div>
+        </div>
+    </dialog>
+
+    <!-- App Bundle (Unificado y Ofuscado) -->
+    <script src="js/bundle.js" type="module"></script>
+</body>
+
+</html>
