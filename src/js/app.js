@@ -436,11 +436,17 @@ fileTransferService.addEventListener('transfer-progress', (e) => {
 });
 
 fileTransferService.addEventListener('transfer-complete', (e) => {
-    const { fileId, url } = e.detail;
+    const { fileId, url, filename } = e.detail;
     const component = transferComponents.get(fileId);
     if (component) {
         if (url) component.downloadUrl = url;
         component.updateProgress(100, 0);
+    }
+    if (url && filename) {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
     }
 });
 

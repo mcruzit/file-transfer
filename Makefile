@@ -8,10 +8,10 @@ help:
 	@echo "  make clean    - Detener servicios, borrar volúmenes docker y limpiar archivos compilados"
 
 dev:
-	docker compose up --build
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 
 prod:
-	docker compose -f docker-compose.yml up --build
+	docker compose up -d --build
 
 test:
 	docker run --rm -e CARGO_TARGET_DIR=/tmp/cargo-target -v "$(CURDIR)/backend:/usr/src/app" -w /usr/src/app rust:1-slim-bookworm cargo test
