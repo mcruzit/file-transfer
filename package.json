@@ -1,12 +1,9 @@
 {
-    "name": "file-transfer",
+    "name": "file-transfer-frontend",
     "version": "1.0.0",
-    "description": "",
-    "main": "server.js",
+    "description": "Frontend build tooling for P2P Local Transfer",
     "type": "module",
     "scripts": {
-        "start": "node server.js",
-        "dev": "node --watch server.js",
         "build": "node build.js",
         "watch": "node watch.js"
     },
@@ -14,10 +11,7 @@
     "author": "",
     "license": "ISC",
     "dependencies": {
-        "express": "^5.2.1",
-        "fflate": "^0.8.3",
-        "internal-ip": "^9.0.0",
-        "socket.io": "^4.8.3"
+        "fflate": "^0.8.3"
     },
     "devDependencies": {
         "esbuild": "^0.28.1",

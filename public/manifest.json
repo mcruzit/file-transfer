@@ -4,8 +4,8 @@
     "description": "Transferencia de archivos P2P rápida y segura.",
     "start_url": "/",
     "display": "standalone",
-    "background_color": "#121212",
-    "theme_color": "#d4af37",
+    "background_color": "#110E07",
+    "theme_color": "#110E07",
     "orientation": "any",
     "icons": [
         {

@@ -1,14 +1,14 @@
-const CACHE_NAME = 'p2p-transfer-cache-v1';
+const CACHE_NAME = 'p2p-transfer-cache-v3';
 const ASSETS_TO_CACHE = [
     '/',
     '/index.html',
     '/favicon.ico',
     '/style.css',
+    '/js/theme-init.js',
     '/js/bundle.js',
     '/manifest.json',
     '/assets/icon-192.png',
-    '/assets/icon-512.png',
-    '/socket.io/socket.io.js'
+    '/assets/icon-512.png'
 ];
 
 // Install Event - Pre-cache assets
@@ -62,8 +62,8 @@ self.addEventListener('fetch', (event) => {
     // Only handle GET requests
     if (event.request.method !== 'GET') return;
 
-    // Exclude Socket.io polling and WebSocket upgrade requests, but allow socket.io.js client library
-    if (url.pathname.startsWith('/socket.io/') && !url.pathname.endsWith('socket.io.js')) {
+    // Exclude native WebSocket signaling endpoint
+    if (url.pathname === '/ws' || url.pathname.startsWith('/ws/')) {
         return;
     }
 

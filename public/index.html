@@ -4,11 +4,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <script src="/js/theme-init.js"></script>
     <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' ws: wss: blob: stun: turn:; object-src 'none'; base-uri 'self';">
-    <title>P2P Local Transfer</title>
+    <title>P2P Transfer</title>
     <link rel="manifest" href="/manifest.json">
-    <meta name="theme-color" content="#d4af37">
+    <meta name="theme-color" content="#110E07">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="P2P Transfer">
@@ -19,93 +21,205 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link
-        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=Playfair+Display:ital,wght@0,400;0,600;1,400&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Playfair+Display:wght@600;700&display=swap"
         rel="stylesheet">
-    <script src="/socket.io/socket.io.js"></script>
 </head>
 
 <body>
-    <div id="app">
-        <header>
-            <h1>P2P <span>Transfer</span></h1>
-            <div class="header-right">
-                <div id="my-room" class="room-badge hidden">
-                    <span>Sala: <strong id="room-id">...</strong></span>
-                    <button id="copy-room-btn" title="Copiar enlace de la sala">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                        </svg>
-                    </button>
+    <div id="app" class="app-shell">
+        <header class="app-header">
+            <div class="brand">
+                <div class="brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+                        <path d="M2 17l10 5 10-5"></path>
+                        <path d="M2 12l10 5 10-5"></path>
+                    </svg>
                 </div>
-                <div id="my-device">
-                    <span id="device-name">Cargando...</span>
+                <h1>P2P Transfer</h1>
+            </div>
+
+            <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Cambiar tema Claro u Oscuro">
+                <svg class="theme-icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4"></circle>
+                    <path d="M12 2v2"></path>
+                    <path d="M12 20v2"></path>
+                    <path d="m4.93 4.93 1.41 1.41"></path>
+                    <path d="m17.66 17.66 1.41 1.41"></path>
+                    <path d="M2 12h2"></path>
+                    <path d="M20 12h2"></path>
+                    <path d="m6.34 17.66-1.41 1.41"></path>
+                    <path d="m19.07 4.93-1.41 1.41"></path>
+                </svg>
+                <svg class="theme-icon icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+                </svg>
+                <span id="theme-label">Oscuro</span>
+            </button>
+
+            <div class="header-meta">
+                <div id="my-device" class="device-pill">
+                    <span class="status-dot status-dot-success" aria-hidden="true"></span>
+                    <span id="my-device-icon" class="pill-icon" aria-hidden="true"></span>
+                    <span id="device-name" class="tabular-nums">Cargando...</span>
                 </div>
+
+                <button id="qr-trigger-mobile" class="qr-pill-trigger" type="button" aria-expanded="false"
+                    aria-controls="room-qr-panel">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                        stroke-linejoin="round" aria-hidden="true">
+                        <rect width="5" height="5" x="3" y="3" rx="1"></rect>
+                        <rect width="5" height="5" x="16" y="3" rx="1"></rect>
+                        <rect width="5" height="5" x="3" y="16" rx="1"></rect>
+                        <path d="M21 16h-3a2 2 0 0 0-2 2v3"></path>
+                        <path d="M21 21v.01"></path>
+                        <path d="M12 7v3a2 2 0 0 1-2 2H7"></path>
+                    </svg>
+                    <span class="tabular-nums">Sala: <span id="room-id-pill">...</span></span>
+                </button>
             </div>
         </header>
 
-        <main>
-            <section id="discovery">
-                <h2>Dispositivos en la red</h2>
-                <div id="devices-container">
-                    <p class="status-msg">Buscando otros dispositivos...</p>
-                </div>
-            </section>
+        <main class="workspace-grid">
+            <div class="col-left">
+                <!-- Room Card -->
+                <section id="room-card" class="vault-card room-card" aria-labelledby="room-heading">
+                    <div class="room-top">
+                        <div class="room-info">
+                            <div class="room-heading-row">
+                                <span class="status-dot status-dot-primary" aria-hidden="true"></span>
+                                <h2 id="room-heading" class="room-title tabular-nums">Sala: <span id="room-id">...</span></h2>
+                            </div>
+                            <p class="room-desc">
+                                Escanea el código QR o comparte el enlace para conectar dispositivos en tu red local.
+                            </p>
+                            <div class="room-actions">
+                                <button id="copy-room-btn" class="btn-primary" type="button">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect>
+                                        <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path>
+                                    </svg>
+                                    <span>Copiar enlace</span>
+                                </button>
+                            </div>
+                        </div>
 
-            <section id="transfer-zone" class="hidden">
-                <div id="drop-zone">
-                    <div class="drop-zone-content">
-                        <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v4"></path>
+                        <div id="room-qr-panel" class="room-qr-panel" hidden>
+                            <div id="room-qr-svg" class="room-qr-box" aria-label="Código QR de la sala"></div>
+                            <p class="room-qr-caption">Escanea desde otro dispositivo en la red</p>
+                        </div>
+                    </div>
+
+                    <form id="join-room-form" class="room-join-form" novalidate>
+                        <label for="join-room-input" class="join-label">Unirse con código de 6 caracteres</label>
+                        <div class="room-join-row">
+                            <input id="join-room-input" class="vault-input tabular-nums" type="text" maxlength="6"
+                                autocomplete="off" spellcheck="false" autocapitalize="characters"
+                                placeholder="Ej. A1B2C3">
+                            <button type="submit" class="btn-secondary">Unirse</button>
+                        </div>
+                    </form>
+                </section>
+
+                <!-- Devices Card -->
+                <section id="discovery" class="vault-card devices-card" aria-labelledby="devices-heading">
+                    <div class="section-header">
+                        <h2 id="devices-heading" class="section-title">Dispositivos en la sala</h2>
+                        <span id="device-count" class="meta-count tabular-nums">0 en red</span>
+                    </div>
+
+                    <div id="devices-container" class="devices-list">
+                        <p class="status-msg">Buscando otros dispositivos en la sala...</p>
+                    </div>
+
+                    <p id="broadcast-status" class="broadcast-note">
+                        Vincula al menos un dispositivo para habilitar el envío directo P2P
+                    </p>
+                </section>
+            </div>
+
+            <div class="col-right">
+                <!-- Drop Zone -->
+                <div id="drop-zone" class="drop-zone is-disabled" role="button" tabindex="0" aria-disabled="true"
+                    aria-label="Seleccionar o arrastrar archivos para transferir">
+                    <div class="drop-zone-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                            stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                             <polyline points="17 8 12 3 7 8"></polyline>
                             <line x1="12" y1="3" x2="12" y2="15"></line>
                         </svg>
-                        <p>Arrastra archivos o carpetas aquí, o haz clic para seleccionar</p>
-                        <input type="file" id="file-input" multiple hidden>
                     </div>
+                    <div class="drop-zone-copy">
+                        <p class="drop-title drop-title-desktop">Arrastra archivos o carpetas aquí, o haz clic para
+                            seleccionar</p>
+                        <p class="drop-title drop-title-mobile">Toca para seleccionar archivos o fotos</p>
+                        <p id="drop-zone-subtitle" class="drop-subtitle">
+                            Vincula al menos un dispositivo para comenzar a enviar
+                        </p>
+                    </div>
+                    <input type="file" id="file-input" multiple hidden>
                 </div>
 
-                <div id="transfer-list">
-                    <!-- Los componentes web de transferencia se insertarán aquí -->
-                </div>
-            </section>
+                <!-- Transfers Card -->
+                <section id="transfers-section" class="vault-card transfers-card" aria-labelledby="transfers-heading">
+                    <div class="section-header">
+                        <h2 id="transfers-heading" class="section-title">Transferencias</h2>
+                        <span id="transfer-count" class="meta-count tabular-nums">0 elementos</span>
+                    </div>
+
+                    <div id="transfer-list" class="transfers-list">
+                        <!-- Los componentes <transfer-item> se insertarán aquí -->
+                    </div>
+
+                    <p id="transfer-empty-state" class="status-msg">
+                        Las transferencias activas y completadas aparecerán aquí.
+                    </p>
+                </section>
+            </div>
         </main>
 
-        <footer>
+        <footer class="app-footer">
+            <span class="status-dot status-dot-success" aria-hidden="true"></span>
             <p>Conectado a la misma red local • No requiere internet</p>
         </footer>
     </div>
 
     <!-- Modal de Bienvenida -->
-    <dialog id="welcome-modal" class="dark-glass-modal">
-        <div class="modal-content">
-            <h2>Bienvenido a P2P Transfer</h2>
-            <p>Esta es una herramienta elegante y segura para transferir archivos entre dispositivos en tu misma red
-                local.</p>
-            <ul>
+    <dialog id="welcome-modal" class="vault-dialog" closedby="any" aria-labelledby="welcome-modal-title">
+        <div class="dialog-content">
+            <h1 id="welcome-modal-title" class="dialog-title">Bienvenido a P2P Transfer</h1>
+            <p class="dialog-text">
+                Transfiere archivos y carpetas directamente entre dispositivos en tu misma red local, sin subir nada a
+                la nube.
+            </p>
+            <ul class="dialog-list">
                 <li><strong>Privado:</strong> Los archivos no viajan por internet.</li>
-                <li><strong>Rápido:</strong> Conexión directa (P2P) entre dispositivos.</li>
-                <li><strong>Fácil:</strong> Solo abre esta página en ambos dispositivos y vincúlalos.</li>
+                <li><strong>Rápido:</strong> Conexión directa (P2P) por WebRTC.</li>
+                <li><strong>Fácil:</strong> Escanea el QR o comparte el código de sala y vincula tus equipos.</li>
             </ul>
-            <button id="close-modal-btn" class="btn-elegant">Comenzar</button>
+            <button id="close-modal-btn" class="btn-primary btn-full" type="button" autofocus>Comenzar</button>
         </div>
     </dialog>
 
     <!-- Modal de Confirmación de Vinculación -->
-    <dialog id="confirm-modal" class="dark-glass-modal">
-        <div class="modal-content">
-            <h2>Solicitud de Vinculación</h2>
-            <p id="confirm-modal-msg">El dispositivo quiere vincularse contigo para transferir archivos.</p>
-            <div style="display: flex; gap: 12px; margin-top: 24px;">
-                <button id="confirm-accept-btn" class="btn-elegant" style="flex: 1;">Aceptar</button>
-                <button id="confirm-reject-btn" class="btn-secondary" style="flex: 1;">Rechazar</button>
+    <dialog id="confirm-modal" class="vault-dialog" aria-labelledby="confirm-modal-title">
+        <div class="dialog-content">
+            <h1 id="confirm-modal-title" class="dialog-title">Solicitud de Vinculación</h1>
+            <p id="confirm-modal-msg" class="dialog-text">
+                Un dispositivo quiere vincularse contigo para transferir archivos.
+            </p>
+            <div class="dialog-actions">
+                <button id="confirm-reject-btn" class="btn-secondary" type="button" autofocus>Rechazar</button>
+                <button id="confirm-accept-btn" class="btn-primary" type="button">Aceptar</button>
             </div>
         </div>
     </dialog>
 
-    <!-- App Bundle (Unificado y Ofuscado) -->
     <script src="js/bundle.js" type="module"></script>
 </body>
 

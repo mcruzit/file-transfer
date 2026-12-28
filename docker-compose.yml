@@ -4,8 +4,9 @@ services:
     expose:
       - "3000"
     environment:
-      - NODE_ENV=${NODE_ENV:-production}
       - PORT=${PORT:-3000}
+      - STATIC_DIR=/app/public
+      - RUST_LOG=${RUST_LOG:-info}
       - STUN_SERVER=${STUN_SERVER:-stun:stun.l.google.com:19302}
       - TURN_SERVER=${TURN_SERVER}
       - TURN_USERNAME=${TURN_USERNAME:-mi_usuario_turn}

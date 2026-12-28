@@ -64,6 +64,10 @@ export class FileTransferService extends EventTarget {
             });
 
             let offset = 0;
+            let lastTickTime = performance.now();
+            let lastTickBytes = 0;
+            let smoothedSpeed = 0;
+            let lastProgress = -1;
             const BUFFER_THRESHOLD = Math.max(65536, maxChunkSize * 2);
 
             try {
@@ -122,8 +126,23 @@ export class FileTransferService extends EventTarget {
                         });
 
                         offset += subChunk.length;
-                        const progress = Math.round((offset / info.size) * 100);
-                        this.dispatchEvent(new CustomEvent('transfer-progress', { detail: { fileId, progress } }));
+                        const progress = info.size > 0 ? Math.min(100, Math.round((offset / info.size) * 100)) : 100;
+                        const now = performance.now();
+                        const elapsedMs = now - lastTickTime;
+                        if (elapsedMs >= 200 || progress === 100 || lastProgress === -1) {
+                            if (elapsedMs > 0 && offset > lastTickBytes) {
+                                const instSpeed = (offset - lastTickBytes) / (elapsedMs / 1000);
+                                smoothedSpeed = smoothedSpeed > 0 ? (smoothedSpeed * 0.65 + instSpeed * 0.35) : instSpeed;
+                                lastTickTime = now;
+                                lastTickBytes = offset;
+                            }
+                            if (progress !== lastProgress || elapsedMs >= 250) {
+                                lastProgress = progress;
+                                this.dispatchEvent(new CustomEvent('transfer-progress', {
+                                    detail: { fileId, progress, speed: smoothedSpeed }
+                                }));
+                            }
+                        }
                     }
                 }
 
@@ -157,6 +176,10 @@ export class FileTransferService extends EventTarget {
                 const safeName = msg.info.name.replace(/^.*[\\\/]/, '') || 'Archivo';
                 state.info = { ...msg.info, name: safeName };
                 state.size = 0;
+                state.lastTickTime = performance.now();
+                state.lastTickBytes = 0;
+                state.smoothedSpeed = 0;
+                state.lastProgress = -1;
                 
                 if (navigator.serviceWorker && navigator.serviceWorker.controller) {
                     state.useStream = true;
@@ -233,8 +256,23 @@ export class FileTransferService extends EventTarget {
                     state.chunks.push(data);
                 }
                 state.size += byteLen;
-                const progress = Math.round((state.size / state.info.size) * 100);
-                this.dispatchEvent(new CustomEvent('transfer-progress', { detail: { fileId: state.fileId, progress } }));
+                const progress = state.info.size > 0 ? Math.min(100, Math.round((state.size / state.info.size) * 100)) : 100;
+                const now = performance.now();
+                const elapsedMs = now - state.lastTickTime;
+                if (elapsedMs >= 200 || progress === 100 || state.lastProgress === -1) {
+                    if (elapsedMs > 0 && state.size > state.lastTickBytes) {
+                        const instSpeed = (state.size - state.lastTickBytes) / (elapsedMs / 1000);
+                        state.smoothedSpeed = state.smoothedSpeed > 0 ? (state.smoothedSpeed * 0.65 + instSpeed * 0.35) : instSpeed;
+                        state.lastTickTime = now;
+                        state.lastTickBytes = state.size;
+                    }
+                    if (progress !== state.lastProgress || elapsedMs >= 250) {
+                        state.lastProgress = progress;
+                        this.dispatchEvent(new CustomEvent('transfer-progress', {
+                            detail: { fileId: state.fileId, progress, speed: state.smoothedSpeed }
+                        }));
+                    }
+                }
             }
         }
     }
