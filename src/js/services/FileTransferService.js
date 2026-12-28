@@ -46,25 +46,20 @@ export class FileTransferService extends EventTarget {
                 return;
             }
 
-            // Dynamic Chunk Sizing based on SCTP maxMessageSize
-            let maxChunkSize = 16384; // Safe default
-            const firstPeer = peersMap.values().next().value;
-            if (firstPeer && firstPeer.pc && firstPeer.pc.sctp) {
-                const sctpMax = firstPeer.pc.sctp.maxMessageSize;
-                if (sctpMax && sctpMax !== 0) {
-                    maxChunkSize = Math.min(sctpMax, 262144);
-                } else {
-                    maxChunkSize = 262144; 
-                }
-            }
+            // Use 16 KB chunks for reliable cross-browser WebRTC/TURN delivery
+            const maxChunkSize = 16384;
+            const BUFFER_THRESHOLD = 262144;
+            const LOW_THRESHOLD = 65536;
 
             const startMsg = JSON.stringify({ type: 'start', info: { id: fileId, name: info.name, size: info.size } });
             peersMap.forEach(peer => {
-                if (peer.dc && peer.dc.readyState === 'open') peer.dc.send(startMsg);
+                if (peer.dc && peer.dc.readyState === 'open') {
+                    peer.dc.bufferedAmountLowThreshold = LOW_THRESHOLD;
+                    peer.dc.send(startMsg);
+                }
             });
 
             let offset = 0;
-            const BUFFER_THRESHOLD = Math.max(65536, maxChunkSize * 2);
 
             try {
                 for await (const chunk of iterator) {
@@ -102,18 +97,30 @@ export class FileTransferService extends EventTarget {
 
                         if (congestedPeers.length > 0) {
                             await Promise.all(congestedPeers.map(peer => new Promise(resolve => {
-                                if (!peer.dc || peer.dc.readyState !== 'open') return resolve();
+                                const dc = peer.dc;
+                                if (!dc || dc.readyState !== 'open' || dc.bufferedAmount <= dc.bufferedAmountLowThreshold) {
+                                    return resolve();
+                                }
 
+                                let done = false;
                                 const cleanup = () => {
-                                    peer.dc.removeEventListener('bufferedamountlow', cleanup);
-                                    peer.dc.removeEventListener('close', cleanup);
-                                    peer.dc.removeEventListener('error', cleanup);
+                                    if (done) return;
+                                    done = true;
+                                    clearInterval(poll);
+                                    dc.removeEventListener('bufferedamountlow', cleanup);
+                                    dc.removeEventListener('close', cleanup);
+                                    dc.removeEventListener('error', cleanup);
                                     resolve();
                                 };
 
-                                peer.dc.addEventListener('bufferedamountlow', cleanup);
-                                peer.dc.addEventListener('close', cleanup);
-                                peer.dc.addEventListener('error', cleanup);
+                                dc.addEventListener('bufferedamountlow', cleanup);
+                                dc.addEventListener('close', cleanup);
+                                dc.addEventListener('error', cleanup);
+                                const poll = setInterval(() => {
+                                    if (!dc || dc.readyState !== 'open' || dc.bufferedAmount <= dc.bufferedAmountLowThreshold) {
+                                        cleanup();
+                                    }
+                                }, 50);
                             })));
                         }
 
@@ -122,7 +129,7 @@ export class FileTransferService extends EventTarget {
                         });
 
                         offset += subChunk.length;
-                        const progress = Math.round((offset / info.size) * 100);
+                        const progress = info.size > 0 ? Math.min(100, Math.round((offset / info.size) * 100)) : 100;
                         this.dispatchEvent(new CustomEvent('transfer-progress', { detail: { fileId, progress } }));
                     }
                 }
@@ -158,7 +165,8 @@ export class FileTransferService extends EventTarget {
                 state.info = { ...msg.info, name: safeName };
                 state.size = 0;
                 
-                if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+                const STREAM_MIN_SIZE = 250 * 1024 * 1024; // Stream via SW only for files > 250 MB
+                if (navigator.serviceWorker && navigator.serviceWorker.controller && state.info.size > STREAM_MIN_SIZE) {
                     state.useStream = true;
                     state.streamUrl = `/stream-download/${state.fileId}`;
                     const channel = new MessageChannel();
@@ -211,13 +219,14 @@ export class FileTransferService extends EventTarget {
                         detail: { fileId: state.fileId, filename: state.info.name, streamComplete: true } 
                     }));
                 } else {
-                    const blob = new Blob(state.chunks);
+                    const blob = new Blob(state.chunks, { type: 'application/octet-stream' });
                     const url = URL.createObjectURL(blob);
-                    
-                    this.dispatchEvent(new CustomEvent('transfer-complete', { 
-                        detail: { fileId: state.fileId, url, filename: state.info.name } 
+
+                    this.dispatchEvent(new CustomEvent('transfer-complete', {
+                        detail: { fileId: state.fileId, url, filename: state.info.name }
                     }));
                     state.chunks = []; // Clear memory immediately after Blob creation
+                    state.fileId = null;
                 }
             }
         } else {
@@ -233,7 +242,7 @@ export class FileTransferService extends EventTarget {
                     state.chunks.push(data);
                 }
                 state.size += byteLen;
-                const progress = Math.round((state.size / state.info.size) * 100);
+                const progress = state.info.size > 0 ? Math.min(100, Math.round((state.size / state.info.size) * 100)) : 100;
                 this.dispatchEvent(new CustomEvent('transfer-progress', { detail: { fileId: state.fileId, progress } }));
             }
         }

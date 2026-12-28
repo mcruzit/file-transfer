@@ -159,7 +159,7 @@ webrtcManager.addEventListener('peer-disconnected', (e) => {
 fileTransferService.addEventListener('transfer-init', (e) => {
     const { fileId, file, type, streamUrl } = e.detail;
     const component = document.createElement('transfer-item');
-    component.data = { name: file.name, size: file.size, type };
+    component.data = { id: fileId, name: file.name, size: file.size, type };
     transferList.prepend(component);
     transferComponents.set(fileId, component);
 
@@ -180,11 +180,17 @@ fileTransferService.addEventListener('transfer-progress', (e) => {
 });
 
 fileTransferService.addEventListener('transfer-complete', (e) => {
-    const { fileId, url, streamComplete } = e.detail;
+    const { fileId, url, filename } = e.detail;
     const component = transferComponents.get(fileId);
     if (component) {
         if (url) component.downloadUrl = url;
         component.progress = 100;
+    }
+    if (url && filename) {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
     }
 });
 

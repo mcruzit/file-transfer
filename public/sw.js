@@ -1,4 +1,4 @@
-const CACHE_NAME = 'p2p-transfer-cache-v1';
+const CACHE_NAME = 'p2p-transfer-cache-v2';
 const ASSETS_TO_CACHE = [
     '/',
     '/index.html',
@@ -13,6 +13,7 @@ const ASSETS_TO_CACHE = [
 
 // Install Event - Pre-cache assets
 self.addEventListener('install', (event) => {
+    self.skipWaiting();
     event.waitUntil(
         caches.open(CACHE_NAME)
             .then((cache) => {

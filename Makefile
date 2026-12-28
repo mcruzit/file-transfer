@@ -7,10 +7,10 @@ help:
 	@echo "  make clean    - Detener servicios, borrar volúmenes docker y limpiar archivos compilados/dependencias"
 
 dev:
-	docker compose up --build
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 
 prod:
-	docker compose -f docker-compose.yml up --build
+	docker compose up -d --build
 
 clean:
 	docker compose down -v
